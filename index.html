@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Hospital Emergency Triage System</title>
+<style>
+  * { box-sizing: border-box; margin: 0; font-family: "Segoe UI", Arial, sans-serif; }
+  body { background: #f1f5f9; color: #0f172a; }
+  header { background: #115e59; color: #fff; padding: 18px 24px; display: flex;
+           justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  header h1 { font-size: 22px; }
+  header p { color: #ccfbf1; font-size: 14px; margin-top: 4px; }
+  #stats { font-weight: 700; font-size: 15px; }
+  main { display: flex; gap: 16px; padding: 16px; align-items: flex-start; flex-wrap: wrap; }
+  .card { background: #fff; border-radius: 10px; padding: 18px;
+          box-shadow: 0 1px 4px rgba(0,0,0,.12); }
+  #form-card { width: 320px; }
+  #queues { flex: 1; min-width: 520px; }
+  h2 { font-size: 17px; color: #115e59; margin-bottom: 12px; }
+  h2.red { color: #dc2626; }
+  label { display: block; font-size: 13px; margin: 10px 0 4px; }
+  input[type=text], input[type=number] { width: 100%; padding: 8px; font-size: 14px;
+    border: 1px solid #cbd5e1; border-radius: 6px; }
+  input[type=range] { width: 85%; vertical-align: middle; }
+  button { border: 0; border-radius: 6px; padding: 10px 16px; font-size: 14px;
+           font-weight: 700; cursor: pointer; }
+  .btn-teal { background: #0f766e; color: #fff; width: 100%; margin-top: 14px; }
+  .btn-teal:hover { background: #115e59; }
+  .btn-red { background: #dc2626; color: #fff; }
+  .btn-red:hover { background: #b91c1c; }
+  .btn-grey { background: #e2e8f0; color: #0f172a; }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  th { background: #0f766e; color: #fff; padding: 8px; font-size: 13px; text-align: left; }
+  td { padding: 8px; font-size: 14px; border-bottom: 1px solid #e2e8f0; }
+  .Critical { color: #dc2626; font-weight: 700; }
+  .Emergency { color: #ea580c; font-weight: 700; }
+  .Urgent { color: #d97706; font-weight: 700; }
+  .Stable { color: #16a34a; font-weight: 700; }
+  .empty { color: #64748b; font-size: 14px; padding: 10px 0; }
+  .actions { display: flex; gap: 10px; margin-top: 14px; flex-wrap: wrap; align-items: center; }
+  .note { color: #64748b; font-size: 12px; margin-left: auto; }
+  #history { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 6px;
+             padding: 10px; font-size: 13px; white-space: pre-wrap; margin-top: 8px;
+             min-height: 70px; }
+  .search-row { display: flex; gap: 8px; }
+  .search-row input { flex: 1; }
+  footer { text-align: center; color: #64748b; font-size: 13px; padding: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🏥 Smart Hospital Emergency Triage System</h1>
+    <p>Most critical patient first — decided by severity, not arrival order</p>
+  </div>
+  <div id="stats"></div>
+</header>
+
+<main>
+  <section class="card" id="form-card">
+    <h2>Admit a Patient</h2>
+    <label>Patient ID</label><input type="text" id="f-id">
+    <label>Name</label><input type="text" id="f-name" placeholder="e.g. Ahmed Raza">
+    <label>Age</label><input type="number" id="f-age" min="0" max="120">
+    <label>Complaint</label><input type="text" id="f-complaint" placeholder="e.g. Chest pain">
+    <label>Heart rate (bpm)</label><input type="number" id="f-hr" min="20" max="220">
+    <label>Oxygen SpO2 (%)</label><input type="number" id="f-o2" min="50" max="100">
+    <label>Pain level (0-10)</label>
+    <input type="range" id="f-pain" min="0" max="10" value="5"
+           oninput="document.getElementById('pain-val').textContent = this.value">
+    <strong id="pain-val">5</strong>
+    <label><input type="checkbox" id="f-conscious" checked> Patient is conscious</label>
+    <button class="btn-teal" onclick="admit()">➕ Admit Patient</button>
+    <p class="note" style="margin-top:8px">Severity is calculated automatically from the vitals.</p>
+
+    <h2 style="margin-top:24px">Search / History</h2>
+    <div class="search-row">
+      <input type="text" id="search-id" placeholder="Patient ID e.g. P105">
+      <button class="btn-grey" onclick="search()">Search</button>
+    </div>
+    <div id="history">Search a patient ID to see their history.</div>
+  </section>
+
+  <section class="card" id="queues">
+    <h2 class="red">🚨 Emergency Queue — most critical first</h2>
+    <div id="emergency"></div>
+    <h2 style="margin-top:20px">🟢 Normal Queue — first come, first served</h2>
+    <div id="normal"></div>
+    <div class="actions">
+      <button class="btn-red" onclick="treatNext()">🩺 Treat Next Patient</button>
+      <button class="btn-grey" onclick="undo()">↩ Undo Last Admission</button>
+      <span class="note">Data is saved in this browser (localStorage)</span>
+    </div>
+  </section>
+</main>
+<footer>Data Structures Project — Priority Queue (Heap) · Queue · Stack · Hash Table · Linked List</footer>
+
+<script>
+// ---- Severity scoring: same rules as the Python version ----
+function calculateSeverity(p) {
+  let score = 0;
+  if (p.oxygen < 85) score += 45; else if (p.oxygen < 90) score += 35;
+  else if (p.oxygen < 95) score += 15;
+  const hr = p.heartRate;
+  if (hr > 130 || hr < 40) score += 30;
+  else if (hr > 110 || hr < 50) score += 20;
+  else if (hr > 100 || hr < 60) score += 10;
+  score += p.pain * 2;
+  if (!p.conscious) score += 35;
+  if (p.age < 5 || p.age > 70) score += 5;
+  return Math.min(score, 100);
+}
+function categorise(score) {
+  if (score >= 80) return "Critical";
+  if (score >= 60) return "Emergency";
+  if (score >= 35) return "Urgent";
+  return "Stable";
+}
+
+// ---- State, persisted in the browser ----
+const KEY = "triage-patients-v1";
+let patients = JSON.parse(localStorage.getItem(KEY) || "null");
+if (!patients) {
+  patients = [];
+  [
+    ["P101","Ahmed Raza",45,"Mild fever",92,98,3,true],
+    ["P102","Fatima Noor",62,"Chest pain",128,89,9,true],
+    ["P103","Ali Hassan",30,"Sprained ankle",80,99,4,true],
+    ["P104","Maryam Bibi",78,"Breathing difficulty",118,86,7,true],
+    ["P105","Usman Tariq",25,"Head injury, unconscious",55,88,0,false],
+    ["P106","Ayesha Khan",19,"Stomach ache",88,97,5,true]
+  ].forEach(a => addPatient({id:a[0],name:a[1],age:a[2],complaint:a[3],
+    heartRate:a[4],oxygen:a[5],pain:a[6],conscious:a[7]}, false));
+  save();
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(patients)); }
+
+function addPatient(p, announce = true) {
+  p.severity = calculateSeverity(p);
+  p.category = categorise(p.severity);
+  p.status = "waiting";
+  p.order = patients.length ? Math.max(...patients.map(x => x.order)) + 1 : 1;
+  p.history = [`Admitted - ${p.complaint} (severity ${p.severity}, ${p.category})`];
+  patients.push(p);
+  if (announce) alert(`${p.name} admitted with severity ${p.severity} (${p.category}).\n` +
+    `Placed in the ${p.severity >= 60 ? "EMERGENCY" : "normal"} queue.`);
+}
+
+// Emergency = severity order (priority queue); Normal = arrival order (queue)
+const waitingEmergency = () => patients
+  .filter(p => p.status === "waiting" && p.severity >= 60)
+  .sort((a, b) => b.severity - a.severity || a.order - b.order);
+const waitingNormal = () => patients
+  .filter(p => p.status === "waiting" && p.severity < 60)
+  .sort((a, b) => a.order - b.order);
+
+function esc(s) { return String(s).replace(/[&<>"']/g,
+  c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+
+function table(list) {
+  if (!list.length) return '<p class="empty">No patients waiting.</p>';
+  return "<table><tr><th>ID</th><th>Name</th><th>Complaint</th>" +
+    "<th>HR / SpO2 / Pain</th><th>Severity</th><th>Category</th></tr>" +
+    list.map(p => `<tr><td>${esc(p.id)}</td><td>${esc(p.name)}</td>` +
+      `<td>${esc(p.complaint)}</td><td>${p.heartRate} / ${p.oxygen}% / ${p.pain}</td>` +
+      `<td>${p.severity}</td><td class="${p.category}">${p.category}</td></tr>`).join("") +
+    "</table>";
+}
+
+function render() {
+  const em = waitingEmergency(), no = waitingNormal();
+  document.getElementById("emergency").innerHTML = table(em);
+  document.getElementById("normal").innerHTML = table(no);
+  const treated = patients.filter(p => p.status === "treated").length;
+  document.getElementById("stats").textContent =
+    `🚨 Emergency: ${em.length}   🟢 Waiting: ${no.length}   ✅ Treated: ${treated}`;
+  const nums = patients.map(p => parseInt(p.id.slice(1))).filter(n => !isNaN(n));
+  document.getElementById("f-id").value = "P" + (nums.length ? Math.max(...nums) + 1 : 101);
+}
+
+function admit() {
+  const p = {
+    id: document.getElementById("f-id").value.trim(),
+    name: document.getElementById("f-name").value.trim(),
+    age: parseInt(document.getElementById("f-age").value),
+    complaint: document.getElementById("f-complaint").value.trim(),
+    heartRate: parseInt(document.getElementById("f-hr").value),
+    oxygen: parseInt(document.getElementById("f-o2").value),
+    pain: parseInt(document.getElementById("f-pain").value),
+    conscious: document.getElementById("f-conscious").checked
+  };
+  if (!p.id || !p.name || !p.complaint || [p.age, p.heartRate, p.oxygen].some(isNaN))
+    return alert("Please fill Patient ID, name, complaint, age, heart rate and oxygen.");
+  if (patients.some(x => x.id === p.id)) return alert(`Patient ID ${p.id} already exists.`);
+  addPatient(p); save(); render();
+  ["f-name","f-age","f-complaint","f-hr","f-o2"].forEach(id =>
+    document.getElementById(id).value = "");
+}
+
+function treatNext() {
+  const next = waitingEmergency()[0] || waitingNormal()[0];
+  if (!next) return alert("No patients are waiting.");
+  next.status = "treated";
+  next.history.push("Treated at " + new Date().toLocaleTimeString());
+  save(); render();
+  alert(`Now treating: ${next.name} (${next.id})\n${next.complaint} — severity ${next.severity} (${next.category})`);
+}
+
+function undo() {
+  const waiting = patients.filter(p => p.status === "waiting");
+  if (!waiting.length) return alert("Nothing to undo.");
+  const last = waiting.reduce((a, b) => (a.order > b.order ? a : b));
+  patients = patients.filter(p => p !== last);
+  save(); render();
+  alert(`Removed ${last.name} (${last.id}).`);
+}
+
+function search() {
+  const id = document.getElementById("search-id").value.trim();
+  const p = patients.find(x => x.id === id);
+  document.getElementById("history").textContent = p
+    ? `${p.name}, age ${p.age}\n${p.complaint}\nSeverity ${p.severity} (${p.category}) — ${p.status}\n\nHistory:\n` +
+      p.history.map(h => "• " + h).join("\n")
+    : `No patient found with ID ${id}.`;
+}
+
+render();
+</script>
+</body>
+</html>
